@@ -37,6 +37,9 @@ uv venv .venv --python 3.12
 
 # Install dependencies
 uv pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+# Install Playwright browser (required on first run)
+.venv/Scripts/python.exe -m playwright install chromium
 ```
 
 ### Running Scripts
@@ -44,8 +47,20 @@ uv pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 Always use virtual environment Python:
 
 ```bash
-# Run main script
+# Run main script (outputs to result.md)
 .venv/Scripts/python.exe web_search.py
+```
+
+### Usage Example
+
+```python
+from web_search import WebSearcher
+
+# Context manager ensures browser cleanup
+with WebSearcher() as searcher:
+    results = searcher.search("关键词", num_results=10)
+    # Access: title, url, abstract, markdown, error
+    formatted = searcher.format_for_llm(results, max_chars=6000)
 ```
 
 ### Dependencies
@@ -83,6 +98,7 @@ Transitive dependencies (installed by above):
 
 ## Usage Notes
 
+- `main()` writes LLM-formatted output to `result.md` file in current directory
 - Baidu may block scraping requests; if `baidusearch` fails, the search will fail
 - Playwright fetch has 30s timeout per page; slow sites may timeout
 - Markdown conversion preserves text content but strips images (replaced with `[图片]`)

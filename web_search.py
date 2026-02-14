@@ -126,6 +126,7 @@ class WebSearcher:
         page = self._browser.new_page()
         try:
             page.goto(url, timeout=30000, wait_until="domcontentloaded")
+            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
         except PlaywrightTimeout:
             raise PageFetchError("加载超时")
         except Exception:
@@ -242,7 +243,7 @@ def main():
 
     try:
         with WebSearcher() as searcher:
-            data = searcher.search("ai agent 人类记忆机制 csdn 论文推荐", num_results=5)
+            data = searcher.search("ai agent 人类记忆机制 论文综述", num_results=3)
 
             print("\n" + "=" * 60)
             print(f"{'序号':<4} {'状态':<6} {'标题'}")
@@ -263,7 +264,10 @@ def main():
             print("\n" + "=" * 60)
             print("LLM输入格式:")
             print("=" * 60)
-            print(searcher.format_for_llm(data,max_chars=-1))
+            result = searcher.format_for_llm(data,max_chars=20000)
+            with open("result.md","w+",encoding="utf8") as f:
+                f.write(result)
+            print(result)
 
     except ValueError as e:
         print(f"参数错误: {e}", file=sys.stderr)
