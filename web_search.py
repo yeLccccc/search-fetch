@@ -216,16 +216,16 @@ class WebSearcher:
             page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
         except PlaywrightTimeout:
             raise PageFetchError("加载超时")
-        except Exception:
-            raise PageFetchError("页面访问失败")
+        except Exception as e:
+            raise PageFetchError(f"页面访问失败: {e}")
 
         try:
             content = page.content()
             if not content or len(content) < 100:
                 raise PageFetchError("页面内容为空")
             return md(content)
-        except Exception:
-            raise PageFetchError("Markdown转换失败")
+        except Exception as e:
+            raise PageFetchError(f"Markdown转换失败: {e}")
         finally:
             page.close()
 
