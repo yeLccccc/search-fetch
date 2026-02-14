@@ -134,22 +134,59 @@ class WebSearcher:
         if not text:
             return text
 
-        text = re.sub(r'!\[.*?\]\(.*?\)', '[图片]', text)
-        text = re.sub(r'<img[^>]*>', '[图片]', text, flags=re.IGNORECASE)
-        text = re.sub(r'!\[data:image/[^]]+\]', '[图片]', text, flags=re.IGNORECASE)
+        # 步骤1: 删除无效的导航/推荐行（整行删除）
+        lines = text.split('\n')
+        filtered_lines = []
+        for line in lines:
+            stripped = line.strip()
+            # 删除空图片链接行: ![](http://...) 或 ![](data:...)
+            if re.match(r'!\[\]\((https?://|data:)', stripped):
+                continue
+            # 删除 [[标题]](URL) 格式的行（导航链接）
+            if re.match(r'\[\[.+?\]\(.+?\)', stripped):
+                continue
+            # 删除图片搜索链接行: 包含 (http://image.baidu.com/search/...)
+            if 'image.baidu.com/search/' in line:
+                continue
+            filtered_lines.append(line)
+        text = '\n'.join(filtered_lines)
 
+        # 步骤2: 处理特殊中文方括号 [[标题]](url) -> 标题
+        # 先移除URL，再移除[[ ]]符号
+        text = re.sub(r'\[\[.+?\]\(.+?\)', '', text)     # [[title]](url) -> (删除整行)
+        text = re.sub(r'\[\[([^\]]+)\]\]', r'\1', text)   # [[title]] -> title
+
+        # 步骤3: 标准Markdown图片 -> [图片]
+        text = re.sub(r'!\[.+?\]\(.+?\)', '[图片]', text)
+
+        # 步骤3.5: 删除所有剩余的 ![]() 空图片链接
+        text = re.sub(r'!\[\]\([^)]*\)', '', text)
+
+        # 步骤4: HTML img标签 -> [图片]
+        text = re.sub(r'<img[^>]*>', '[图片]', text, flags=re.IGNORECASE)
+
+        # 步骤5: 提取链接文本，保留 [text](url) -> text
+        # 注意: 不会匹配 [[ ]] 因为上面已经处理
         text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
 
-        text = re.sub(r'\*\*([^*]+)\*\*', r'\1', text)
-        text = re.sub(r'\*([^*]+)\*', r'\1', text)
-        text = re.sub(r'__([^_]+)__', r'\1', text)
+        # 步骤6: 移除行内格式标记，保留文本内容
+        text = re.sub(r'\*\*([^*]+)\*\*', r'\1', text)  # **bold** -> bold
+        text = re.sub(r'\*([^*]+)\*', r'\1', text)      # *italic* -> italic
+        text = re.sub(r'__([^_]+)__', r'\1', text)       # __bold__ -> bold
 
-        text = re.sub(r'\n{3,}', '\n\n', text)
+        # 步骤6.5: 删除所有剩余的 [[...]] 和 [[...]] 格式
+        text = re.sub(r'\[\[[^\]]+\]\]', r'', text)   # [[...]] -> delete
+        text = re.sub(r'\[\[([^\]]+)\]', r'\1', text)   # [[...]] -> ...
 
+        # 步骤7: 规范化换行（3个及以上连续换行 -> 2个换行）
+        text = re.sub('\n{3,}', '\n\n', text)
+
+        # 步骤8: 移除无意义的表格/分隔符行
         lines = []
         for line in text.split('\n'):
             stripped = line.strip()
-            if stripped in {'|', '---', '***'}:
+            # 跳过纯分隔符行（只由 |、-、*、空格组成）
+            if stripped and all(c in '|-* ' for c in stripped):
                 continue
             lines.append(line)
 
@@ -175,7 +212,7 @@ class WebSearcher:
                 cleaned = self._clean_markdown(markdown)
                 lines = [ln for ln in cleaned.split('\n') if ln.strip()]
                 content = '\n'.join(lines)
-                if len(content) > max_chars:
+                if max_chars > 0 and len(content) > max_chars:
                     content = content[:max_chars] + f"\n...(已截断)"
                 parts.append(f"内容:\n{content}")
             else:
@@ -194,7 +231,7 @@ def main():
 
     try:
         with WebSearcher() as searcher:
-            data = searcher.search("即梦 ai 绘图", num_results=3)
+            data = searcher.search("ai agent 人类记忆机制 csdn 论文推荐", num_results=5)
 
             print("\n" + "=" * 60)
             print(f"{'序号':<4} {'状态':<6} {'标题'}")
@@ -215,7 +252,7 @@ def main():
             print("\n" + "=" * 60)
             print("LLM输入格式:")
             print("=" * 60)
-            print(searcher.format_for_llm(data))
+            print(searcher.format_for_llm(data,max_chars=-1))
 
     except ValueError as e:
         print(f"参数错误: {e}", file=sys.stderr)
