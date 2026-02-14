@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A web search engine wrapper that combines Baidu search with full-page content fetching. Searches Baidu for results, then fetches each page's complete content using Playwright browser automation and converts to Markdown. Designed for LLM RAG applications with formatted output.
 
+**Note**: This is a Chinese-language project (comments and error messages in Chinese).
+
 ## Architecture
 
 ### Main Component
@@ -13,10 +15,11 @@ A web search engine wrapper that combines Baidu search with full-page content fe
 **web_search.py**: Single source file providing `WebSearcher` class
 
 **Core workflow**:
-1. `search()` - Calls `baidusearch` to get Baidu results (title, URL, abstract)
+1. `search()` - Calls `baidusearch` to get Baidu results (title, URL, abstract), returns `{"results": [...], "formatted": "..."}`
 2. `_resolve_url()` - Resolves Baidu redirect URLs (`baidu.com/link?url=`) to real URLs
 3. `_fetch_page()` - Fetches full page using Playwright persistent browser, converts to Markdown via `markdownify`
-4. `format_for_llm()` - Formats results with cleaned Markdown for LLM input
+4. `_format_search()` - Internal method that formats results with cleaned Markdown for LLM input
+5. `fetch(url)` - Fetches a single URL and returns cleaned Markdown (useful for fetching specific pages)
 
 **Key features**:
 - **Persistent browser context**: Stored in `.browser/` directory, supports authenticated sites
@@ -58,9 +61,20 @@ from web_search import WebSearcher
 
 # Context manager ensures browser cleanup
 with WebSearcher() as searcher:
-    results = searcher.search("关键词", num_results=10)
-    # Access: title, url, abstract, markdown, error
-    formatted = searcher.format_for_llm(results, max_chars=6000)
+    # Search returns dict with raw results and formatted output
+    result = searcher.search("关键词", num_results=10)
+    results = result["results"]      # List of result dicts
+    formatted = result["formatted"]  # LLM-formatted Markdown string
+
+    # Access individual result fields: title, url, abstract, markdown, error
+    for item in results:
+        print(item['title'])
+        if item.get('error'):
+            print(f"Error: {item['error']}")
+
+# Fetch a single URL directly
+with WebSearcher() as searcher:
+    markdown = searcher.fetch("https://example.com")
 ```
 
 ### Dependencies
@@ -98,9 +112,11 @@ Transitive dependencies (installed by above):
 
 ## Usage Notes
 
-- `main()` writes LLM-formatted output to `result.md` file in current directory
+- `main()` outputs search results table to **stdout** and LLM-formatted content to `result.md` file
+- `login(url)` opens a headed browser for manual authentication (useful for paywalled sites), press Enter after completing login
 - Baidu may block scraping requests; if `baidusearch` fails, the search will fail
 - Playwright fetch has 30s timeout per page; slow sites may timeout
 - Markdown conversion preserves text content but strips images (replaced with `[图片]`)
-- `format_for_llm()` truncates content to 6000 chars per result by default
+- `_format_search()` truncates content to 6000 chars per result by default (configurable via `max_chars`)
 - `.browser/` directory should be gitignored (contains session data)
+- Error messages in code are in Chinese (e.g., `URLResolveError`, `PageFetchError`)

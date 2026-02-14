@@ -26,9 +26,53 @@ class WebSearcher:
         os.makedirs(self.cache_dir, exist_ok=True)
         self._browser = None
         self._playwright = None
-        self._open()
+        self.open()
 
-    def _open(self):
+    def login(self, url):
+        if not url:
+            raise ValueError("URL不能为空")
+        self.close()
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch_persistent_context(
+                    user_data_dir=self.cache_dir,
+                    headless=False
+                )
+                page = browser.new_page()
+                page.goto(url, timeout=60000)
+                input("登录完成后按回车继续...")
+                browser.close()
+        finally:
+            self._open()
+
+    def search(self, keyword, num_results=10, max_chars=6000):
+        if not keyword:
+            raise ValueError("关键词不能为空")
+        if num_results <= 0:
+            raise ValueError("结果数量必须大于0")
+
+        try:
+            results = search(keyword, num_results=num_results)
+        except Exception as e:
+            raise SearchError(f"搜索失败: {e}")
+
+        for item in tqdm(results, desc="抓取网页"):
+            try:
+                real_url = self._resolve_url(item["url"])
+                item["markdown"] = self._fetch_page(real_url)
+                item["error"] = None
+            except Exception as e:
+                item["markdown"] = None
+                item["error"] = f"{type(e).__name__}: {str(e)[:50]}"
+
+        formatted = self._format_search(results, max_chars=max_chars)
+        return {"results": results, "formatted": formatted}
+
+    def fetch(self, url):
+        markdown = self._fetch_page(url)
+        return self._clean_markdown(markdown)
+
+    def open(self):
         if self._browser:
             return
         self._playwright = sync_playwright().start()
@@ -62,54 +106,6 @@ class WebSearcher:
             except:
                 pass
             self._playwright = None
-
-    def __del__(self):
-        self.close()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        self.close()
-
-    def login(self, url):
-        if not url:
-            raise ValueError("URL不能为空")
-        self.close()
-        try:
-            with sync_playwright() as p:
-                browser = p.chromium.launch_persistent_context(
-                    user_data_dir=self.cache_dir,
-                    headless=False
-                )
-                page = browser.new_page()
-                page.goto(url, timeout=60000)
-                input("登录完成后按回车继续...")
-                browser.close()
-        finally:
-            self._open()
-
-    def search(self, keyword, num_results=10):
-        if not keyword:
-            raise ValueError("关键词不能为空")
-        if num_results <= 0:
-            raise ValueError("结果数量必须大于0")
-
-        try:
-            results = search(keyword, num_results=num_results)
-        except Exception as e:
-            raise SearchError(f"搜索失败: {e}")
-
-        for item in tqdm(results, desc="抓取网页"):
-            try:
-                real_url = self._resolve_url(item["url"])
-                item["markdown"] = self._fetch_page(real_url)
-                item["error"] = None
-            except Exception as e:
-                item["markdown"] = None
-                item["error"] = f"{type(e).__name__}: {str(e)[:50]}"
-
-        return results
 
     def _resolve_url(self, url):
         if not url:
@@ -204,7 +200,7 @@ class WebSearcher:
 
         return '\n'.join(lines)
 
-    def format_for_llm(self, results, max_chars=6000):
+    def _format_search(self, results, max_chars=6000):
         if not results:
             return "搜索结果为空"
 
@@ -237,13 +233,23 @@ class WebSearcher:
 
         return '\n'.join(parts)
 
+    def __del__(self):
+        self.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
 
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
 
     try:
         with WebSearcher() as searcher:
-            data = searcher.search("ai agent 人类记忆机制 论文综述", num_results=3)
+            result = searcher.search("ai agent 人类记忆机制 论文综述", num_results=3, max_chars=20000)
+            data = result["results"]
+            formatted = result["formatted"]
 
             print("\n" + "=" * 60)
             print(f"{'序号':<4} {'状态':<6} {'标题'}")
@@ -264,10 +270,9 @@ def main():
             print("\n" + "=" * 60)
             print("LLM输入格式:")
             print("=" * 60)
-            result = searcher.format_for_llm(data,max_chars=20000)
             with open("result.md","w+",encoding="utf8") as f:
-                f.write(result)
-            print(result)
+                f.write(formatted)
+            print(formatted)
 
     except ValueError as e:
         print(f"参数错误: {e}", file=sys.stderr)
