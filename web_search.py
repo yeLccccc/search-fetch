@@ -35,7 +35,18 @@ class WebSearcher:
         self._browser = self._playwright.chromium.launch_persistent_context(
             user_data_dir=self.cache_dir,
             headless=True,
-            args=['--disable-blink-features=AutomationControlled']
+            viewport={'width': 1920, 'height': 1080},
+            args=[
+                '--disable-blink-features=AutomationControlled',
+                '--disable-web-security',
+                '--no-first-run',
+                '--disable-dev-shm-usage',
+                '--disable-background-timer-throttling',
+                '--disable-backgrounding-occlusion',
+                '--disable-features=VizDisplayCompositor',
+                '--disable-features=IsolateOrigins',
+            ],
+            user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
         )
 
     def close(self):
