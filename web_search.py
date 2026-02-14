@@ -180,10 +180,13 @@ class WebSearcher:
             page.close()
 
     def _save_file(self, url, content_type, file_bytes):
-        """保存文件到缓存目录，返回绝对路径"""
+        """保存文件到缓存目录，返回带前缀的绝对路径"""
         # 统一缓存目录
         cache_dir = "./_cache/files"
         os.makedirs(cache_dir, exist_ok=True)
+
+        # 时间戳：年月日时分秒
+        timestamp = time.strftime("%Y%m%d%H%M%S")
 
         # 提取文件名：优先从 URL，否则用时间戳
         parsed = urllib.parse.urlparse(url)
@@ -191,7 +194,7 @@ class WebSearcher:
 
         if filename and '.' in filename:
             # URL 中有文件名，直接使用
-            safe_filename = f"{int(time.time())}_{filename}"
+            safe_filename = f"{timestamp}_{filename}"
         else:
             # 从 content-type 推断扩展名
             ext_map = {
@@ -202,30 +205,33 @@ class WebSearcher:
             }
             mime = content_type.split(';')[0].strip()
             ext = ext_map.get(mime, '.bin')
-            safe_filename = f"{int(time.time())}_file{ext}"
+            safe_filename = f"{timestamp}_file{ext}"
 
         # 保存文件
         cached_path = os.path.abspath(os.path.join(cache_dir, safe_filename))
         with open(cached_path, 'wb') as f:
             f.write(file_bytes)
 
-        return cached_path
+        return f"文件: {cached_path}"
 
     def _save_download(self, download, url):
-        """保存 Playwright Download 对象到缓存目录，返回绝对路径"""
+        """保存 Playwright Download 对象到缓存目录，返回带前缀的绝对路径"""
         # 统一缓存目录
         cache_dir = "./_cache/files"
         os.makedirs(cache_dir, exist_ok=True)
 
+        # 时间戳：年月日时分秒
+        timestamp = time.strftime("%Y%m%d%H%M%S")
+
         # 优先使用浏览器建议的文件名（包含正确的扩展名）
         suggested = download.suggested_filename
-        safe_filename = f"{int(time.time())}_{suggested}"
+        safe_filename = f"{timestamp}_{suggested}"
 
         # 保存下载的文件
         cached_path = os.path.abspath(os.path.join(cache_dir, safe_filename))
         download.save_as(cached_path)
 
-        return cached_path
+        return f"文件: {cached_path}"
 
     def _clean_markdown(self, text):
         if not text:
