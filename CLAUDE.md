@@ -59,6 +59,8 @@ Always use virtual environment Python:
 .venv/Scripts/python.exe web_search.py
 ```
 
+**Important**: Always use `WebSearcher` as a context manager (`with WebSearcher() as searcher:`) to ensure proper browser cleanup.
+
 ### Usage Example
 
 ```python
@@ -103,10 +105,7 @@ Transitive dependencies (installed by above):
 ### Browser Data
 
 - `.browser/` - Playwright persistent context (cookies, localStorage, session data)
-- `_cache/` - Downloaded files cache, auto-categorized by type:
-  - `_cache/images/` - Images (jpg, png, gif, etc.)
-  - `_cache/documents/` - Documents (pdf, doc, etc.)
-  - `_cache/archives/` - Archives (zip, rar, etc.)
+- `_cache/files/` - Downloaded files cache (images, PDFs, archives, etc.), with timestamp-prefixed filenames
 - Both directories should be gitignored and are safe to delete if reset needed
 
 ## Coding Style
@@ -130,9 +129,9 @@ Transitive dependencies (installed by above):
 - `login(url)` opens a headed browser for manual authentication (useful for paywalled sites), press Enter after completing login
 - `fetch(url)` behavior:
   - Uses playwright to detect content-type (HTML vs file)
-  - Files are auto-categorized into `_cache/{images|documents|archives}/`
+  - Files are downloaded to `_cache/files/` with timestamp prefix
   - Baidu image detail pages: extracts real URL from `objurl`, downloads file
-  - Returns absolute path for files, cleaned Markdown for web pages
+  - Returns `"文件: 绝对路径"` for files, cleaned Markdown for web pages
 - Baidu may block scraping requests; if `baidusearch` fails, the search will fail
 - Playwright fetch has 30s timeout per page; slow sites may timeout
 - Markdown conversion preserves text content but strips images (replaced with `[图片]`)
