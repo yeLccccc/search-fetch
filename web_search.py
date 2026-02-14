@@ -23,6 +23,26 @@ class PageFetchError(SearchError):
 
 
 class WebSearcher:
+    # 类常量
+    MAX_ERROR_LENGTH = 500
+    MAX_ABSTRACT_LENGTH = 500
+    FILE_CACHE_DIR = "./_cache/files"
+
+    # 预编译正则表达式（性能优化）
+    _RE_EMPTY_IMG_LINK = re.compile(r'!\[\]\((https?://|data:)')
+    _RE_NAV_LINK = re.compile(r'\[\[.+?\]\(.+?\)')
+    _RE_IMAGE_LINK = re.compile(r'!\[.+?\]\(.+?\)')
+    _RE_EMPTY_IMG = re.compile(r'!\[\]\([^)]*\)')
+    _RE_HTML_IMG = re.compile(r'<img[^>]*>', re.IGNORECASE)
+    _RE_MD_LINK = re.compile(r'\[([^\]]+)\]\([^)]+\)')
+    _RE_BOLD = re.compile(r'\*\*([^*]+)\*\*')
+    _RE_ITALIC = re.compile(r'\*([^*]+)\*')
+    _RE_BOLD2 = re.compile(r'__([^_]+)__')
+    _RE_DOUBLE_BRACKET = re.compile(r'\[\[[^\]]+\]\]')
+    _RE_DOUBLE_BRACKET_CONTENT = re.compile(r'\[\[([^\]]+)\]')
+    _RE_MULTI_NEWLINE = re.compile(r'\n{3,}')
+    _RE_TABLE_SEPARATOR = re.compile(r'^[\s|*-]+$')
+
     def __init__(self, cache_dir="./.browser"):
         self.cache_dir = cache_dir
         os.makedirs(self.cache_dir, exist_ok=True)
@@ -45,7 +65,7 @@ class WebSearcher:
                 input("登录完成后按回车继续...")
                 browser.close()
         finally:
-            self._open()
+            self.open()
 
     def search(self, keyword, num_results=10, max_chars=-1):
         if not keyword:
@@ -65,7 +85,7 @@ class WebSearcher:
                 item["error"] = None
             except Exception as e:
                 item["markdown"] = None
-                item["error"] = f"{type(e).__name__}: {str(e)[:50]}"
+                item["error"] = f"{type(e).__name__}: {str(e)[:self.MAX_ERROR_LENGTH]}"
 
         formatted = self._format_search(results, max_chars=max_chars)
         return {"results": results, "formatted": formatted}
@@ -112,6 +132,36 @@ class WebSearcher:
         finally:
             if not page.is_closed():
                 page.close()
+
+    def clean_cache(self, days):
+        """删除 _cache 目录中最近 N 天外的缓存文件
+
+        Args:
+            days: 保留最近天数，例如 7 表示保留最近 7 天的文件
+
+        Returns:
+            int: 删除的文件数量
+        """
+        cache_dir = self.FILE_CACHE_DIR
+        if not os.path.exists(cache_dir):
+            return 0
+
+        now = time.time()
+        cutoff_time = now - (days * 86400)  # 86400 秒 = 1 天
+        deleted_count = 0
+
+        for filename in os.listdir(cache_dir):
+            filepath = os.path.join(cache_dir, filename)
+            if os.path.isfile(filepath):
+                file_mtime = os.path.getmtime(filepath)
+                if file_mtime < cutoff_time:
+                    try:
+                        os.remove(filepath)
+                        deleted_count += 1
+                    except OSError:
+                        pass
+
+        return deleted_count
 
     def open(self):
         if self._browser:
@@ -179,23 +229,21 @@ class WebSearcher:
         finally:
             page.close()
 
+    def _get_cache_path(self, filename):
+        """生成缓存文件的绝对路径"""
+        cache_dir = self.FILE_CACHE_DIR
+        os.makedirs(cache_dir, exist_ok=True)
+        timestamp = time.strftime("%Y%m%d%H%M%S")
+        safe_filename = f"{timestamp}_{filename}"
+        return os.path.abspath(os.path.join(cache_dir, safe_filename))
+
     def _save_file(self, url, content_type, file_bytes):
         """保存文件到缓存目录，返回带前缀的绝对路径"""
-        # 统一缓存目录
-        cache_dir = "./_cache/files"
-        os.makedirs(cache_dir, exist_ok=True)
-
-        # 时间戳：年月日时分秒
-        timestamp = time.strftime("%Y%m%d%H%M%S")
-
         # 提取文件名：优先从 URL，否则用时间戳
         parsed = urllib.parse.urlparse(url)
         filename = os.path.basename(parsed.path)
 
-        if filename and '.' in filename:
-            # URL 中有文件名，直接使用
-            safe_filename = f"{timestamp}_{filename}"
-        else:
+        if not filename or '.' not in filename:
             # 从 content-type 推断扩展名
             ext_map = {
                 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif',
@@ -205,63 +253,18 @@ class WebSearcher:
             }
             mime = content_type.split(';')[0].strip()
             ext = ext_map.get(mime, '.bin')
-            safe_filename = f"{timestamp}_file{ext}"
+            filename = f"file{ext}"
 
-        # 保存文件
-        cached_path = os.path.abspath(os.path.join(cache_dir, safe_filename))
+        cached_path = self._get_cache_path(filename)
         with open(cached_path, 'wb') as f:
             f.write(file_bytes)
-
         return f"文件: {cached_path}"
 
     def _save_download(self, download, url):
         """保存 Playwright Download 对象到缓存目录，返回带前缀的绝对路径"""
-        # 统一缓存目录
-        cache_dir = "./_cache/files"
-        os.makedirs(cache_dir, exist_ok=True)
-
-        # 时间戳：年月日时分秒
-        timestamp = time.strftime("%Y%m%d%H%M%S")
-
-        # 优先使用浏览器建议的文件名（包含正确的扩展名）
-        suggested = download.suggested_filename
-        safe_filename = f"{timestamp}_{suggested}"
-
-        # 保存下载的文件
-        cached_path = os.path.abspath(os.path.join(cache_dir, safe_filename))
+        cached_path = self._get_cache_path(download.suggested_filename)
         download.save_as(cached_path)
-
         return f"文件: {cached_path}"
-
-    def clean_cache(self, days):
-        """删除 _cache 目录中最近 N 天外的缓存文件
-
-        Args:
-            days: 保留最近天数，例如 7 表示保留最近 7 天的文件
-
-        Returns:
-            int: 删除的文件数量
-        """
-        cache_dir = "./_cache/files"
-        if not os.path.exists(cache_dir):
-            return 0
-
-        now = time.time()
-        cutoff_time = now - (days * 86400)  # 86400 秒 = 1 天
-        deleted_count = 0
-
-        for filename in os.listdir(cache_dir):
-            filepath = os.path.join(cache_dir, filename)
-            if os.path.isfile(filepath):
-                file_mtime = os.path.getmtime(filepath)
-                if file_mtime < cutoff_time:
-                    try:
-                        os.remove(filepath)
-                        deleted_count += 1
-                    except OSError:
-                        pass
-
-        return deleted_count
 
     def _clean_markdown(self, text):
         if not text:
@@ -273,10 +276,10 @@ class WebSearcher:
         for line in lines:
             stripped = line.strip()
             # 删除空图片链接行: ![](http://...) 或 ![](data:...)
-            if re.match(r'!\[\]\((https?://|data:)', stripped):
+            if self._RE_EMPTY_IMG_LINK.match(stripped):
                 continue
             # 删除 [[标题]](URL) 格式的行（导航链接）
-            if re.match(r'\[\[.+?\]\(.+?\)', stripped):
+            if self._RE_NAV_LINK.match(stripped):
                 continue
             # 删除图片搜索链接行: 包含 (http://image.baidu.com/search/...)
             if 'image.baidu.com/search/' in line:
@@ -286,33 +289,33 @@ class WebSearcher:
 
         # 步骤2: 处理特殊中文方括号 [[标题]](url) -> 标题
         # 先移除URL，再移除[[ ]]符号
-        text = re.sub(r'\[\[.+?\]\(.+?\)', '', text)     # [[title]](url) -> (删除整行)
-        text = re.sub(r'\[\[([^\]]+)\]\]', r'\1', text)   # [[title]] -> title
+        text = self._RE_NAV_LINK.sub('', text)                    # [[title]](url) -> (删除整行)
+        text = self._RE_DOUBLE_BRACKET_CONTENT.sub(r'\1', text)   # [[title]] -> title
 
         # 步骤3: 标准Markdown图片 -> [图片]
-        text = re.sub(r'!\[.+?\]\(.+?\)', '[图片]', text)
+        text = self._RE_IMAGE_LINK.sub('[图片]', text)
 
         # 步骤3.5: 删除所有剩余的 ![]() 空图片链接
-        text = re.sub(r'!\[\]\([^)]*\)', '', text)
+        text = self._RE_EMPTY_IMG.sub('', text)
 
         # 步骤4: HTML img标签 -> [图片]
-        text = re.sub(r'<img[^>]*>', '[图片]', text, flags=re.IGNORECASE)
+        text = self._RE_HTML_IMG.sub('[图片]', text)
 
         # 步骤5: 提取链接文本，保留 [text](url) -> text
         # 注意: 不会匹配 [[ ]] 因为上面已经处理
-        text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+        text = self._RE_MD_LINK.sub(r'\1', text)
 
         # 步骤6: 移除行内格式标记，保留文本内容
-        text = re.sub(r'\*\*([^*]+)\*\*', r'\1', text)  # **bold** -> bold
-        text = re.sub(r'\*([^*]+)\*', r'\1', text)      # *italic* -> italic
-        text = re.sub(r'__([^_]+)__', r'\1', text)       # __bold__ -> bold
+        text = self._RE_BOLD.sub(r'\1', text)   # **bold** -> bold
+        text = self._RE_ITALIC.sub(r'\1', text)  # *italic* -> italic
+        text = self._RE_BOLD2.sub(r'\1', text)  # __bold__ -> bold
 
         # 步骤6.5: 删除所有剩余的 [[...]] 和 [[...]] 格式
-        text = re.sub(r'\[\[[^\]]+\]\]', r'', text)   # [[...]] -> delete
-        text = re.sub(r'\[\[([^\]]+)\]', r'\1', text)   # [[...]] -> ...
+        text = self._RE_DOUBLE_BRACKET.sub(r'', text)              # [[...]] -> delete
+        text = self._RE_DOUBLE_BRACKET_CONTENT.sub(r'\1', text)    # [[...]] -> ...
 
         # 步骤7: 规范化换行（3个及以上连续换行 -> 2个换行）
-        text = re.sub('\n{3,}', '\n\n', text)
+        text = self._RE_MULTI_NEWLINE.sub('\n\n', text)
 
         # 步骤8: 移除无意义的表格/分隔符行
         lines = []
@@ -338,7 +341,7 @@ class WebSearcher:
             abstract = item.get('abstract', '').strip()
             if abstract:
                 abstract = ' '.join(abstract.split())
-                parts.append(f"摘要: {abstract[:150]}")
+                parts.append(f"摘要: {abstract[:self.MAX_ABSTRACT_LENGTH]}")
 
             markdown = item.get('markdown')
             if markdown:
