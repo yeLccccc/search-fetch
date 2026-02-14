@@ -233,6 +233,36 @@ class WebSearcher:
 
         return f"文件: {cached_path}"
 
+    def clean_cache(self, days):
+        """删除 _cache 目录中最近 N 天外的缓存文件
+
+        Args:
+            days: 保留最近天数，例如 7 表示保留最近 7 天的文件
+
+        Returns:
+            int: 删除的文件数量
+        """
+        cache_dir = "./_cache/files"
+        if not os.path.exists(cache_dir):
+            return 0
+
+        now = time.time()
+        cutoff_time = now - (days * 86400)  # 86400 秒 = 1 天
+        deleted_count = 0
+
+        for filename in os.listdir(cache_dir):
+            filepath = os.path.join(cache_dir, filename)
+            if os.path.isfile(filepath):
+                file_mtime = os.path.getmtime(filepath)
+                if file_mtime < cutoff_time:
+                    try:
+                        os.remove(filepath)
+                        deleted_count += 1
+                    except OSError:
+                        pass
+
+        return deleted_count
+
     def _clean_markdown(self, text):
         if not text:
             return text
@@ -295,7 +325,7 @@ class WebSearcher:
 
         return '\n'.join(lines)
 
-    def _format_search(self, results, max_chars=6000):
+    def _format_search(self, results, max_chars=-1):
         if not results:
             return "搜索结果为空"
 
