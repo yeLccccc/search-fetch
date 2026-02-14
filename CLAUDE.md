@@ -19,7 +19,7 @@ A web search engine wrapper that combines Baidu search with full-page content fe
 2. `_resolve_url()` - Resolves Baidu redirect URLs (`baidu.com/link?url=`) to real URLs
 3. `_fetch_page()` - Fetches full page using Playwright persistent browser, converts to Markdown via `markdownify`
 4. `_format_search()` - Internal method that formats results with cleaned Markdown for LLM input
-5. `fetch(url)` - Fetches a single URL and returns cleaned Markdown (useful for fetching specific pages)
+5. `fetch(url, max_chars=-1)` - Fetches a single URL and returns cleaned Markdown, truncates if `max_chars > 0`
 
 **Key features**:
 - **Persistent browser context**: Stored in `.browser/` directory, supports authenticated sites
@@ -75,6 +75,8 @@ with WebSearcher() as searcher:
 # Fetch a single URL directly
 with WebSearcher() as searcher:
     markdown = searcher.fetch("https://example.com")
+    # Or with character limit
+    markdown = searcher.fetch("https://example.com", max_chars=5000)
 ```
 
 ### Dependencies
@@ -117,6 +119,7 @@ Transitive dependencies (installed by above):
 - Baidu may block scraping requests; if `baidusearch` fails, the search will fail
 - Playwright fetch has 30s timeout per page; slow sites may timeout
 - Markdown conversion preserves text content but strips images (replaced with `[图片]`)
-- `_format_search()` truncates content to 6000 chars per result by default (configurable via `max_chars`)
+- `search()` truncates content to 6000 chars per result by default (configurable via `max_chars`)
+- `fetch()` returns full content by default, set `max_chars > 0` to truncate
 - `.browser/` directory should be gitignored (contains session data)
 - Error messages in code are in Chinese (e.g., `URLResolveError`, `PageFetchError`)

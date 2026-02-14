@@ -45,7 +45,7 @@ class WebSearcher:
         finally:
             self._open()
 
-    def search(self, keyword, num_results=10, max_chars=6000):
+    def search(self, keyword, num_results=10, max_chars=-1):
         if not keyword:
             raise ValueError("关键词不能为空")
         if num_results <= 0:
@@ -68,9 +68,12 @@ class WebSearcher:
         formatted = self._format_search(results, max_chars=max_chars)
         return {"results": results, "formatted": formatted}
 
-    def fetch(self, url):
+    def fetch(self, url, max_chars=-1):
         markdown = self._fetch_page(url)
-        return self._clean_markdown(markdown)
+        cleaned = self._clean_markdown(markdown)
+        if max_chars > 0 and len(cleaned) > max_chars:
+            cleaned = cleaned[:max_chars] + f"\n...(已截断)"
+        return cleaned
 
     def open(self):
         if self._browser:
