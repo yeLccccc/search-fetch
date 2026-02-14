@@ -1,5 +1,5 @@
 from baidusearch.baidusearch import search
-from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout, Error as PlaywrightError
 from markdownify import markdownify as md
 from tqdm import tqdm
 import os
@@ -100,9 +100,9 @@ class WebSearcher:
 
         try:
             response = page.goto(url, timeout=30000, wait_until="domcontentloaded")
-        except Exception as e:
+        except PlaywrightError as e:
             # 如果触发了下载，等待并保存
-            if "Download is starting" in str(e):
+            if "download" in str(e).lower():
                 with page.expect_download(timeout=30000) as download_info:
                     pass
                 download = download_info.value
