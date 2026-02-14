@@ -1,3 +1,4 @@
 .browser
+_cache/
 __pycache__
 result.md

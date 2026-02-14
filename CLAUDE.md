@@ -19,7 +19,11 @@ A web search engine wrapper that combines Baidu search with full-page content fe
 2. `_resolve_url()` - Resolves Baidu redirect URLs (`baidu.com/link?url=`) to real URLs
 3. `_fetch_page()` - Fetches full page using Playwright persistent browser, converts to Markdown via `markdownify`
 4. `_format_search()` - Internal method that formats results with cleaned Markdown for LLM input
-5. `fetch(url, max_chars=-1)` - Fetches a single URL and returns cleaned Markdown, truncates if `max_chars > 0`
+5. `fetch(url, max_chars=-1)` - Universal fetcher using playwright for content-type detection:
+   - Baidu image detail pages: extracts real image URL from `objurl`, downloads file
+   - Other URLs: uses playwright to detect content-type (HTML vs file)
+   - Files: downloads to `_cache/{category}/` (images/documents/archives), returns absolute path
+   - Web pages: returns cleaned Markdown, truncates if `max_chars > 0`
 
 **Key features**:
 - **Persistent browser context**: Stored in `.browser/` directory, supports authenticated sites
@@ -27,6 +31,7 @@ A web search engine wrapper that combines Baidu search with full-page content fe
 - **Progress tracking**: Uses `tqdm` to show fetch progress
 - **Error handling**: Custom exceptions (`SearchError`, `URLResolveError`, `PageFetchError`), errors stored per-result
 - **Markdown cleaning**: `_clean_markdown()` removes images, normalizes formatting, truncates tables
+- **Universal content fetching**: `fetch()` uses playwright to detect content-type, auto-categorizes downloads into `_cache/{images|documents|archives}/`
 
 ## Development
 
@@ -74,9 +79,13 @@ with WebSearcher() as searcher:
 
 # Fetch a single URL directly
 with WebSearcher() as searcher:
+    # Web page: returns Markdown
     markdown = searcher.fetch("https://example.com")
-    # Or with character limit
+    # With character limit
     markdown = searcher.fetch("https://example.com", max_chars=5000)
+    # Image/PDF/Archive: downloads to _cache/{category}/ and returns absolute path
+    file_path = searcher.fetch("https://example.com/photo.jpg")
+    # Result: _cache/images/TIMESTAMP_photo.jpg
 ```
 
 ### Dependencies
@@ -94,8 +103,11 @@ Transitive dependencies (installed by above):
 ### Browser Data
 
 - `.browser/` - Playwright persistent context (cookies, localStorage, session data)
-- Allows maintaining login sessions across runs
-- Safe to delete if session reset needed
+- `_cache/` - Downloaded files cache, auto-categorized by type:
+  - `_cache/images/` - Images (jpg, png, gif, etc.)
+  - `_cache/documents/` - Documents (pdf, doc, etc.)
+  - `_cache/archives/` - Archives (zip, rar, etc.)
+- Both directories should be gitignored and are safe to delete if reset needed
 
 ## Coding Style
 
@@ -116,10 +128,15 @@ Transitive dependencies (installed by above):
 
 - `main()` outputs search results table to **stdout** and LLM-formatted content to `result.md` file
 - `login(url)` opens a headed browser for manual authentication (useful for paywalled sites), press Enter after completing login
+- `fetch(url)` behavior:
+  - Uses playwright to detect content-type (HTML vs file)
+  - Files are auto-categorized into `_cache/{images|documents|archives}/`
+  - Baidu image detail pages: extracts real URL from `objurl`, downloads file
+  - Returns absolute path for files, cleaned Markdown for web pages
 - Baidu may block scraping requests; if `baidusearch` fails, the search will fail
 - Playwright fetch has 30s timeout per page; slow sites may timeout
 - Markdown conversion preserves text content but strips images (replaced with `[图片]`)
 - `search()` truncates content to 6000 chars per result by default (configurable via `max_chars`)
 - `fetch()` returns full content by default, set `max_chars > 0` to truncate
-- `.browser/` directory should be gitignored (contains session data)
+- `.browser/` and `_cache/` directories should be gitignored (contain session data and cached files)
 - Error messages in code are in Chinese (e.g., `URLResolveError`, `PageFetchError`)

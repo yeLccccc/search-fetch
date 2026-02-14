@@ -6,6 +6,8 @@ import os
 import sys
 import requests
 import re
+import time
+import urllib.parse
 
 
 class SearchError(Exception):
@@ -69,11 +71,47 @@ class WebSearcher:
         return {"results": results, "formatted": formatted}
 
     def fetch(self, url, max_chars=-1):
-        markdown = self._fetch_page(url)
-        cleaned = self._clean_markdown(markdown)
-        if max_chars > 0 and len(cleaned) > max_chars:
-            cleaned = cleaned[:max_chars] + f"\n...(已截断)"
-        return cleaned
+        """统一使用 Playwright 获取网页内容或下载文件
+
+        Returns:
+            str: 网页返回 Markdown 文本，文件返回绝对路径
+        """
+        page = self._browser.new_page()
+
+        try:
+            response = page.goto(url, timeout=30000, wait_until="domcontentloaded")
+        except Exception as e:
+            # 如果触发了下载，等待并保存
+            if "Download is starting" in str(e):
+                with page.expect_download(timeout=30000) as download_info:
+                    pass
+                download = download_info.value
+                return self._save_download(download, url)
+            raise
+
+        try:
+            if not response:
+                raise PageFetchError("无法访问URL")
+
+            content_type = response.headers.get('content-type', '').lower()
+
+            # HTML 页面：转换为 Markdown
+            if 'text/html' in content_type:
+                content = page.content()
+                if not content or len(content) < 100:
+                    raise PageFetchError("页面内容为空")
+                markdown = md(content)
+                cleaned = self._clean_markdown(markdown)
+                if max_chars > 0 and len(cleaned) > max_chars:
+                    cleaned = cleaned[:max_chars] + f"\n...(已截断)"
+                return cleaned
+
+            # 文件：下载到本地并返回路径
+            file_bytes = response.body()
+            return self._save_file(url, content_type, file_bytes)
+        finally:
+            if not page.is_closed():
+                page.close()
 
     def open(self):
         if self._browser:
@@ -140,6 +178,54 @@ class WebSearcher:
             raise PageFetchError("Markdown转换失败")
         finally:
             page.close()
+
+    def _save_file(self, url, content_type, file_bytes):
+        """保存文件到缓存目录，返回绝对路径"""
+        # 统一缓存目录
+        cache_dir = "./_cache/files"
+        os.makedirs(cache_dir, exist_ok=True)
+
+        # 提取文件名：优先从 URL，否则用时间戳
+        parsed = urllib.parse.urlparse(url)
+        filename = os.path.basename(parsed.path)
+
+        if filename and '.' in filename:
+            # URL 中有文件名，直接使用
+            safe_filename = f"{int(time.time())}_{filename}"
+        else:
+            # 从 content-type 推断扩展名
+            ext_map = {
+                'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif',
+                'image/webp': '.webp', 'image/svg+xml': '.svg',
+                'application/pdf': '.pdf', 'application/zip': '.zip',
+                'application/x-zip-compressed': '.zip'
+            }
+            mime = content_type.split(';')[0].strip()
+            ext = ext_map.get(mime, '.bin')
+            safe_filename = f"{int(time.time())}_file{ext}"
+
+        # 保存文件
+        cached_path = os.path.abspath(os.path.join(cache_dir, safe_filename))
+        with open(cached_path, 'wb') as f:
+            f.write(file_bytes)
+
+        return cached_path
+
+    def _save_download(self, download, url):
+        """保存 Playwright Download 对象到缓存目录，返回绝对路径"""
+        # 统一缓存目录
+        cache_dir = "./_cache/files"
+        os.makedirs(cache_dir, exist_ok=True)
+
+        # 优先使用浏览器建议的文件名（包含正确的扩展名）
+        suggested = download.suggested_filename
+        safe_filename = f"{int(time.time())}_{suggested}"
+
+        # 保存下载的文件
+        cached_path = os.path.abspath(os.path.join(cache_dir, safe_filename))
+        download.save_as(cached_path)
+
+        return cached_path
 
     def _clean_markdown(self, text):
         if not text:
